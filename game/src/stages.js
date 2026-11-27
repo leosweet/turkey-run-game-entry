@@ -33,6 +33,7 @@ export function buildStage(index) {
         { x: 1080, y: 600, r: 44, kind: 'bush' },
       ],
       corn: cornAt([[200, 300], [420, 320], [640, 240], [480, 560], [820, 340], [980, 120], [1120, 420], [700, 600]]),
+      golden: { x: 700, y: 200, taken: false, golden: true },
       ovens: [],
       sweepers: [],
     };
@@ -58,8 +59,9 @@ export function buildStage(index) {
         { x: 1120, y: 220, r: 46, kind: 'hay' },
       ],
       corn: cornAt([[240, 260], [420, 220], [640, 300], [400, 520], [860, 300], [1020, 160], [1140, 480], [560, 620]]),
+      golden: { x: 1000, y: 240, taken: false, golden: true },
       ovens: [createOven(1120, 90, 110, 90)],
-      sweepers: [],
+      sweepers: [createSweeper(900, 300, 100)],
     };
   }
   return {
@@ -81,6 +83,7 @@ export function buildStage(index) {
       { x: 1120, y: 580, r: 46, kind: 'crate' },
     ],
     corn: cornAt([[240, 180], [420, 320], [640, 200], [860, 360], [1040, 140], [1140, 460], [480, 580], [820, 600]]),
+    golden: { x: 790, y: 300, taken: false, golden: true },
     ovens: [createOven(120, 90, 120, 95), createOven(1080, 330, 110, 90)],
     sweepers: [createSweeper(640, 130, 120)],
   };

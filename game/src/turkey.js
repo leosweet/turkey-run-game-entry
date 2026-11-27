@@ -70,18 +70,20 @@ export function updateTurkey(t, input, stage, dt, sounds) {
   clampToArena(t, stage);
   const moved = Math.hypot(t.x - ox, t.y - oy);
   if (t.moving) {
+    const prevPhase = t.walkPhase;
     t.walkPhase += dt * (t.dashTime > 0 ? 26 : 11);
-    if (Math.floor(t.walkPhase / Math.PI) !== Math.floor((t.walkPhase - dt * 11) / Math.PI)) sounds.step();
+    if (Math.floor(t.walkPhase / Math.PI) !== Math.floor(prevPhase / Math.PI)) sounds.step();
   }
   return moved;
 }
 
 // Mouse click (or auto-peck when close) grabs corn. Returns the corn eaten.
+// The stage's golden corn is pecked the same way, worth far more.
 export function tryPeck(t, input, stage, sounds) {
   let eaten = null;
   const clicked = input.consumeClick();
-  for (const corn of stage.corn) {
-    if (corn.taken) continue;
+  const tryOne = (corn) => {
+    if (corn.taken) return false;
     const d = Math.hypot(corn.x - t.x, corn.y - t.y);
     const inReach = d < t.r + 26;
     const clickedIt = clicked && Math.hypot(corn.x - input.mouse.clickX, corn.y - input.mouse.clickY) < 46;
@@ -89,11 +91,16 @@ export function tryPeck(t, input, stage, sounds) {
       corn.taken = true;
       t.peckAnim = 1;
       t.peckCooldown = 0.35;
-      sounds.pickup();
+      if (corn.golden) sounds.golden(); else sounds.pickup();
       eaten = corn;
-      break;
+      return true;
     }
+    return false;
+  };
+  for (const corn of stage.corn) {
+    if (tryOne(corn)) break;
   }
+  if (!eaten && stage.golden) tryOne(stage.golden);
   return eaten;
 }
 

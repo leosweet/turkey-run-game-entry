@@ -1,6 +1,7 @@
 // Turkey Run — game orchestration: the state machine (title → play → pause →
 // stage-clear → end), scoring, lives, the farmer's knife throws, and the
 // glue between input, turkey, farmer, hazards, stages and rendering.
+// makefun anchor d241c7884e055f1e6e5d6e5915b2fd7f72db5a95 round 34315314
 import { CFG, STAGE_NAMES } from './config.js';
 import { createInput } from './input.js';
 import { createSoundBank } from './audio.js';
@@ -28,6 +29,7 @@ export function createGame(canvas) {
     score: 0, corn: 0, distance: 0, distAcc: 0,
     lives: CFG.LIVES, stagesCleared: 0, alert: 0,
     best, time: 0, shake: 0, throwTimer: 0,
+    combo: 0, comboTimer: 0, pendingThrow: false, flash: 0, stageIntro: 0,
   };
 
   function saveBest() {
@@ -48,6 +50,10 @@ export function createGame(canvas) {
     game.knives = [];
     game.alert = 0;
     game.throwTimer = 1.5;
+    game.pendingThrow = false;
+    game.combo = 0;
+    game.comboTimer = 0;
+    game.stageIntro = 2.6;
   }
 
   function startRun() {
@@ -86,6 +92,7 @@ export function createGame(canvas) {
     game.lives -= 1;
     game.turkey.invulnerable = CFG.INVULNERABLE_TIME;
     game.shake = 14;
+    game.flash = 0.4;
     burst(game.turkey.x, game.turkey.y, '#f5d98a', 16, 180);
     burst(game.turkey.x, game.turkey.y, '#8a5a2b', 10, 120);
     sounds.hurt();
@@ -134,6 +141,11 @@ export function createGame(canvas) {
     game.distance += moved / 50;
     game.distAcc += moved;
     while (game.distAcc >= 50) { game.distAcc -= 50; game.score += 1; }
+    game.stageIntro = Math.max(0, game.stageIntro - dt);
+    if (game.comboTimer > 0) {
+      game.comboTimer -= dt;
+      if (game.comboTimer <= 0) game.combo = 0;
+    }
     if (turkey.dashTime > 0 && Math.random() < 0.5) {
       game.particles.push({
         x: turkey.x, y: turkey.y + 18, vx: -turkey.dashDir.x * 40, vy: -20,
@@ -148,10 +160,18 @@ export function createGame(canvas) {
       ? Math.min(100, game.alert + 40 * dt)
       : Math.max(0, game.alert - 30 * dt);
 
-    // The farmer hurls a carving knife when he is chasing or close.
+    // The farmer hurls a carving knife when he is chasing or close — but he
+    // telegraphs it first: a 0.45s windup (raised arm, aim line, tick sound)
+    // so the throw is dodgeable instead of a cheap hit from off-screen.
     game.throwTimer -= dt;
     const farmerDist = Math.hypot(turkey.x - farmer.x, turkey.y - farmer.y);
-    if (game.throwTimer <= 0 && (farmer.state === 'chase' || farmerDist < 480)) {
+    const wantThrow = game.throwTimer <= 0 && (farmer.state === 'chase' || farmerDist < 480);
+    if (wantThrow && !game.pendingThrow && farmer.windup <= 0) {
+      farmer.windup = 0.45;
+      game.pendingThrow = true;
+      sounds.telegraph();
+    } else if (game.pendingThrow && farmer.windup <= 0) {
+      game.pendingThrow = false;
       game.throwTimer = stage.knifeInterval;
       game.knives.push(createThrownKnife(
         farmer.x, farmer.y, turkey.x, turkey.y, 430 + game.stageIndex * 25,
@@ -162,13 +182,44 @@ export function createGame(canvas) {
     const eaten = tryPeck(turkey, input, stage, sounds);
     if (eaten) {
       game.corn += 1;
-      game.score += CFG.CORN_POINTS;
-      popup(eaten.x, eaten.y - 24, `+${CFG.CORN_POINTS}`, '#ffd76a');
-      burst(eaten.x, eaten.y, '#f7c948', 8, 90);
+      if (eaten.golden) {
+        // Golden corn: big points, restores stamina, breaks the combo chain.
+        game.score += CFG.GOLDEN_CORN_POINTS;
+        turkey.stamina = Math.min(CFG.STAMINA_MAX, turkey.stamina + 30);
+        game.combo = 0;
+        game.comboTimer = 0;
+        popup(eaten.x, eaten.y - 24, `+${CFG.GOLDEN_CORN_POINTS} GOLDEN!`, '#ffd76a');
+        burst(eaten.x, eaten.y, '#ffd76a', 14, 130);
+      } else {
+        // Corn chain: pecks within 4s of each other build a x2/x3 multiplier.
+        game.combo = game.comboTimer > 0 ? game.combo + 1 : 1;
+        game.comboTimer = CFG.COMBO_WINDOW;
+        const mult = Math.min(game.combo, 3);
+        const pts = CFG.CORN_POINTS * mult;
+        game.score += pts;
+        popup(eaten.x, eaten.y - 24, mult > 1 ? `+${pts} x${mult}` : `+${pts}`, '#ffd76a');
+        burst(eaten.x, eaten.y, '#f7c948', 8, 90);
+      }
     }
 
     if (updateOvens(stage.ovens, turkey, dt, sounds)) loseLife('oven');
     if (updateKnives(game.knives, turkey, stage, dt, sounds)) loseLife('knife');
+    // The kitchen/barn sweepers finally run: v1 built them but never updated
+    // or drew them, so the swinging blade was a decoration. No longer.
+    if (updateKnives(stage.sweepers, turkey, stage, dt, sounds)) loseLife('knife');
+    // Near miss: a thrown knife that whistles past within 80px and keeps
+    // flying earns a small bonus — dodging well should pay.
+    for (const k of game.knives) {
+      if (k.kind !== 'thrown' || k.nearMissed) continue;
+      const d = Math.hypot(k.x - turkey.x, k.y - turkey.y);
+      k.minDist = Math.min(k.minDist ?? Infinity, d);
+      if (k.minDist < 80 && d > k.minDist + 40) {
+        k.nearMissed = true;
+        game.score += CFG.NEAR_MISS_POINTS;
+        popup(turkey.x, turkey.y - 40, `CLOSE! +${CFG.NEAR_MISS_POINTS}`, '#a8e063');
+        sounds.nearMiss();
+      }
+    }
 
     const caught = Math.hypot(turkey.x - farmer.x, turkey.y - farmer.y) < turkey.r + farmer.r - 10;
     if (caught) loseLife('caught');
@@ -189,6 +240,7 @@ export function createGame(canvas) {
     for (const p of game.popups) { p.y -= 34 * dt; p.life -= dt; }
     game.popups = game.popups.filter((p) => p.life > 0);
     game.shake = Math.max(0, game.shake - dt * 30);
+    game.flash = Math.max(0, game.flash - dt * 1.4);
 
     if (game.state === 'title') {
       if (input.consume('confirm') || input.consumeClick()) startRun();
@@ -222,6 +274,10 @@ export function createGame(canvas) {
       ctx.translate((Math.random() - 0.5) * game.shake, (Math.random() - 0.5) * game.shake);
     }
     drawScene(ctx, game, game.time);
+    if (game.flash > 0) {
+      ctx.fillStyle = `rgba(226, 59, 46, ${game.flash * 0.5})`;
+      ctx.fillRect(0, 0, CFG.W, CFG.H);
+    }
     ctx.restore();
     if (game.state === 'play' || game.state === 'pause') drawHUD(ctx, game);
     if (game.state === 'title') drawTitle(ctx, game, game.time);

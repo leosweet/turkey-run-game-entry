@@ -12,6 +12,7 @@ export function createThrownKnife(x, y, tx, ty, speed) {
   return {
     kind: 'thrown', x, y, vx: (dx / d) * speed, vy: (dy / d) * speed,
     angle: Math.atan2(dy, dx), spin: 9, life: 2.2, r: 14,
+    minDist: Infinity, nearMissed: false,
   };
 }
 
@@ -23,13 +24,15 @@ function knifeTip(k) {
   return { x: k.x + Math.cos(k.angle) * 26, y: k.y + Math.sin(k.angle) * 26 };
 }
 
-// Ovens: standing in the glowing heat zone in front of the door burns the
-// turkey once per tick. Returns true when a burn lands.
+// Ovens: standing on the hot oven body or in the heat zone in front of the
+// door burns the turkey once per tick. Returns true when a burn lands.
 export function updateOvens(ovens, turkey, dt, sounds) {
   let burned = false;
   for (const oven of ovens) {
     oven.tick -= dt;
-    const zone = { x: oven.x - 26, y: oven.y - 14, w: oven.w + 52, h: oven.h + 44 };
+    // Body of the oven plus the glowing strip in front of its door — but
+    // not the floor behind/above it, where the old zone wrongly burned.
+    const zone = { x: oven.x - 10, y: oven.y, w: oven.w + 20, h: oven.h + 44 };
     const inside = turkey.x > zone.x && turkey.x < zone.x + zone.w
       && turkey.y > zone.y && turkey.y < zone.y + zone.h;
     if (inside && turkey.invulnerable <= 0 && oven.tick <= 0) {
@@ -55,7 +58,8 @@ export function updateKnives(knives, turkey, stage, dt, sounds) {
         continue;
       }
       const tip = knifeTip(k);
-      if (turkey.invulnerable <= 0 && Math.hypot(tip.x - turkey.x, tip.y - turkey.y) < turkey.r + 6) {
+      // A dashing turkey slips straight through a blade: dash i-frames.
+      if (turkey.dashTime <= 0 && turkey.invulnerable <= 0 && Math.hypot(tip.x - turkey.x, tip.y - turkey.y) < turkey.r + 6) {
         knives.splice(i, 1);
         hit = true;
         sounds.whoosh();
@@ -66,7 +70,7 @@ export function updateKnives(knives, turkey, stage, dt, sounds) {
       if (k.angle > 0.9 || k.angle < -0.9) k.dir *= -1;
       k.x = k.cx + Math.sin(k.angle) * k.len;
       k.y = k.cy + Math.cos(k.angle) * k.len;
-      if (turkey.invulnerable <= 0 && Math.hypot(k.x - turkey.x, k.y - turkey.y) < turkey.r + 10) {
+      if (turkey.dashTime <= 0 && turkey.invulnerable <= 0 && Math.hypot(k.x - turkey.x, k.y - turkey.y) < turkey.r + 10) {
         hit = true;
         sounds.whoosh();
       }

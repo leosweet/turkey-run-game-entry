@@ -60,7 +60,30 @@ export function createSoundBank() {
     });
   };
   bank.pickup = function pickup() { tone(660, 0.1, 'sine', 0.2, 990); };
-  bank.step = function step() { noise(0.05, 0.06, 500); };
+  bank.golden = function golden() {
+    // Golden corn: a bright rising arpeggio plus a gulp.
+    [880, 1108, 1319].forEach((f, i) => setTimeout(() => tone(f, 0.12, 'triangle', 0.2), i * 70));
+    setTimeout(() => tone(300, 0.12, 'sine', 0.2, 140), 230);
+  };
+  bank.step = function step() {
+    // Alternate feet: two slightly different scuffs so steps don't drone.
+    bank._stepAlt = !bank._stepAlt;
+    noise(0.05, 0.06, bank._stepAlt ? 420 : 560);
+  };
+  bank.telegraph = function telegraph() {
+    // Two sharp ticks as the farmer winds up a knife throw.
+    tone(1200, 0.05, 'square', 0.12);
+    setTimeout(() => tone(1200, 0.05, 'square', 0.12), 180);
+  };
+  bank.lost = function lost() {
+    // The farmer lost the trail: a grumbling descending mutter.
+    tone(300, 0.16, 'sawtooth', 0.12, 200);
+    setTimeout(() => tone(220, 0.2, 'sawtooth', 0.12, 150), 170);
+  };
+  bank.nearMiss = function nearMiss() {
+    // A knife whistling past: a quick rising whoosh.
+    noise(0.16, 0.14, 500, 2600);
+  };
   bank.dash = function dash() { noise(0.18, 0.18, 900, 2400); };
   bank.alarm = function alarm() {
     tone(520, 0.14, 'sawtooth', 0.16, 520);

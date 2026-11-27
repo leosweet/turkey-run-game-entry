@@ -137,9 +137,23 @@ function drawHide(ctx, h, time) {
 function drawCorn(ctx, corn, time) {
   if (corn.taken) return;
   const bobY = Math.sin(time * 3 + corn.x) * 3;
+  // Pulsing pickup ring so corn reads as a collectible at a glance.
+  ctx.save();
+  ctx.strokeStyle = corn.golden ? 'rgba(255, 215, 106, 0.8)' : 'rgba(247, 201, 72, 0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(corn.x, corn.y + bobY, (corn.golden ? 20 : 15) + Math.sin(time * 4 + corn.x) * 2, 0, Math.PI * 2);
+  ctx.stroke();
+  if (corn.golden) {
+    ctx.fillStyle = 'rgba(255, 215, 106, 0.25)';
+    ctx.beginPath();
+    ctx.arc(corn.x, corn.y + bobY, 24, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
   ctx.save();
   ctx.translate(corn.x, corn.y + bobY);
-  ctx.fillStyle = '#f7c948';
+  ctx.fillStyle = corn.golden ? '#ffd76a' : '#f7c948';
   ctx.beginPath(); ctx.ellipse(0, 0, 9, 15, 0.3, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#d9a41e';
   for (let i = -1; i <= 1; i++) {
@@ -157,6 +171,12 @@ function drawExit(ctx, stage, time) {
   const glow = 0.5 + Math.sin(time * 4) * 0.15;
   ctx.fillStyle = `rgba(168, 224, 99, ${glow * 0.35})`;
   ctx.fillRect(e.x - 10, e.y - 10, e.w + 20, e.h + 20);
+  // Light beam above the gate so the exit reads from anywhere in the arena.
+  const beam = ctx.createLinearGradient(0, e.y - 70, 0, e.y);
+  beam.addColorStop(0, 'rgba(168, 224, 99, 0)');
+  beam.addColorStop(1, `rgba(168, 224, 99, ${glow * 0.4})`);
+  ctx.fillStyle = beam;
+  ctx.fillRect(e.x + 8, e.y - 70, e.w - 16, 70);
   ctx.fillStyle = '#6e4a22';
   ctx.fillRect(e.x, e.y, 10, e.h);
   ctx.fillRect(e.x + e.w - 10, e.y, 10, e.h);
@@ -173,6 +193,33 @@ function drawExit(ctx, stage, time) {
   ctx.fillText('GATE ▼', e.x + e.w / 2, e.y + e.h + 24);
 }
 
+function drawVisionCone(ctx, game) {
+  const f = game.farmer;
+  const range = f.state === 'chase' ? 380 : CFG.SIGHT_RANGE;
+  const angle = Math.atan2(f.dir.y, f.dir.x);
+  const spread = 0.5;
+  ctx.save();
+  ctx.fillStyle = f.state === 'chase' ? 'rgba(226, 59, 46, 0.10)' : 'rgba(232, 182, 76, 0.07)';
+  ctx.beginPath();
+  ctx.moveTo(f.x, f.y);
+  ctx.arc(f.x, f.y, range, angle - spread, angle + spread);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+  // Windup aim line: dashed red from farmer to turkey while he aims a throw.
+  if (f.windup > 0) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(226, 59, 46, ${0.5 + Math.sin(game.time * 20) * 0.3})`;
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.moveTo(f.x, f.y);
+    ctx.lineTo(game.turkey.x, game.turkey.y);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
 export function drawScene(ctx, game, time) {
   const { stage } = game;
   drawGround(ctx, stage, time);
@@ -181,11 +228,20 @@ export function drawScene(ctx, game, time) {
   for (const o of stage.obstacles) drawObstacle(ctx, o);
   for (const oven of stage.ovens) drawOven(ctx, oven, time);
   for (const corn of stage.corn) drawCorn(ctx, corn, time);
+  if (stage.golden) drawCorn(ctx, stage.golden, time);
   for (const k of game.knives) drawKnife(ctx, k, time);
+  for (const k of stage.sweepers) drawKnife(ctx, k, time);
+  drawVisionCone(ctx, game);
   drawTurkey(ctx, game.turkey, time);
   drawFarmer(ctx, game.farmer, time);
   drawParticles(ctx, game);
   drawPopups(ctx, game);
+  // Soft vignette for depth.
+  const vg = ctx.createRadialGradient(CFG.W / 2, CFG.H / 2, CFG.H * 0.45, CFG.W / 2, CFG.H / 2, CFG.W * 0.62);
+  vg.addColorStop(0, 'rgba(0,0,0,0)');
+  vg.addColorStop(1, 'rgba(20,10,4,0.22)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, CFG.W, CFG.H);
 }
 
 function drawParticles(ctx, game) {

@@ -7,11 +7,11 @@ import { resolveObstacles } from './turkey.js';
 export function createFarmer(x, y, patrol, speed) {
   return {
     x, y, r: 26, baseSpeed: speed,
-    state: 'patrol', // patrol | chase | search
+    state: 'patrol', // patrol | chase | search | scan
     patrol, patrolIndex: 0,
-    lastSeen: { x, y }, searchTime: 0,
-    throwCooldown: 1.6, stepPhase: 0, facing: 1,
-    enraged: 0,
+    lastSeen: { x, y }, searchTime: 0, scanTime: 0,
+    throwCooldown: 1.6, stepPhase: 0, facing: 1, dir: { x: 1, y: 0 },
+    enraged: 0, windup: 0, chaseTime: 0, winded: 0,
   };
 }
 
@@ -41,8 +41,13 @@ function moveToward(f, tx, ty, speed, stage, dt) {
   const d = Math.hypot(dx, dy);
   if (d < 4) return true;
   f.facing = dx !== 0 ? Math.sign(dx) : f.facing;
-  f.x += (dx / d) * speed * dt;
-  f.y += (dy / d) * speed * dt;
+  f.dir = { x: dx / d, y: dy / d };
+  // Move one axis at a time so the farmer slides along crates and stalls
+  // instead of getting wedged on their corners.
+  const step = speed * dt;
+  f.x += f.dir.x * step;
+  resolveObstacles(f, stage);
+  f.y += f.dir.y * step;
   resolveObstacles(f, stage);
   f.x = Math.max(28, Math.min(CFG.W - 28, f.x));
   f.y = Math.max(28, Math.min(CFG.H - 28, f.y));
@@ -50,23 +55,42 @@ function moveToward(f, tx, ty, speed, stage, dt) {
   return false;
 }
 
-// Returns 'spotted' the frame the farmer first sees the turkey.
+// Returns 'spotted' the frame the farmer first sees the turkey, 'lost' the
+// frame a chase breaks off into a search.
 export function updateFarmer(f, turkey, stage, dt, sounds) {
   const sees = farmerSeesTurkey(f, turkey, stage);
   let event = null;
   if (sees) {
     f.lastSeen = { x: turkey.x, y: turkey.y };
-    if (f.state !== 'chase') { f.state = 'chase'; event = 'spotted'; sounds.alarm(); }
+    if (f.state !== 'chase') { f.state = 'chase'; f.chaseTime = 0; event = 'spotted'; sounds.alarm(); }
     f.searchTime = 0;
   } else if (f.state === 'chase') {
     f.state = 'search';
     f.searchTime = CFG.SEARCH_TIME;
+    f.chaseTime = 0;
+    // Losing the turkey makes him furious: his next chase is faster.
+    f.enraged = 3.5;
+    event = 'lost';
+    sounds.lost();
+  }
+
+  // Winding up a knife throw: he plants his feet and aims, he does not move.
+  if (f.windup > 0) {
+    f.windup -= dt;
+    f.throwCooldown -= dt;
+    return event;
   }
 
   const cornered = turkey.x < 90 || turkey.x > CFG.W - 90 || turkey.y < 90 || turkey.y > CFG.H - 90;
   let speed = f.baseSpeed;
-  if (f.state === 'chase') speed *= cornered ? 1.22 : 1.0;
+  if (f.state === 'chase') {
+    speed *= cornered ? 1.22 : 1.0;
+    // A long chase winds him: after 6s he slows down for 2s, a window to escape.
+    f.chaseTime += dt;
+    if (f.chaseTime > 6) { f.winded = 2; f.chaseTime = 0; }
+  }
   if (f.enraged > 0) { f.enraged -= dt; speed *= 1.18; }
+  if (f.winded > 0) { f.winded -= dt; speed *= 0.7; }
 
   if (f.state === 'patrol') {
     const target = f.patrol[f.patrolIndex];
@@ -79,6 +103,16 @@ export function updateFarmer(f, turkey, stage, dt, sounds) {
     f.searchTime -= dt;
     const arrived = moveToward(f, f.lastSeen.x, f.lastSeen.y, f.baseSpeed * 0.8, stage, dt);
     if (arrived || f.searchTime <= 0) {
+      // He got to the last seen spot: stop and look around before giving up.
+      f.state = 'scan';
+      f.scanTime = 0.9;
+    }
+  } else if (f.state === 'scan') {
+    // Scanning: he turns on the spot, then resumes his patrol.
+    f.scanTime -= dt;
+    f.facing = Math.sin(f.scanTime * 6) >= 0 ? 1 : -1;
+    f.dir = { x: f.facing, y: 0 };
+    if (f.scanTime <= 0) {
       f.state = 'patrol';
       // Resume patrol from the nearest waypoint.
       let best = 0, bestD = Infinity;
@@ -147,12 +181,22 @@ export function drawFarmer(ctx, f, time) {
   ctx.stroke();
   ctx.fillStyle = '#6b4a2a';
   ctx.beginPath(); ctx.ellipse(0, -20, 7, 2.5, 0, 0, Math.PI * 2); ctx.fill();
-  // Chase "!" alert.
+  // Chase "!" alert, "?" while searching, "..." while winded.
   if (chasing) {
     ctx.fillStyle = '#ffdd33';
     ctx.font = 'bold 26px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('!', 22, -44 + Math.sin(time * 8) * 3);
+  } else if (f.state === 'search' || f.state === 'scan') {
+    ctx.fillStyle = '#ffe9b0';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('?', 22, -44 + Math.sin(time * 5) * 2);
+  } else if (f.winded > 0) {
+    ctx.fillStyle = '#c9ced6';
+    ctx.font = 'bold 20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('...', 22, -44);
   }
   ctx.restore();
 }

@@ -32,6 +32,7 @@ export function applyShot(game, hooks) {
     g.farmer.lastSeen = { x: g.turkey.x, y: g.turkey.y };
     g.score = 480; g.corn = 6; g.distance = 214;
     g.alert = 86;
+    g.stageIntro = 0;
     // A couple of corn already pecked, one knife mid-flight for drama.
     g.stage.corn[0].taken = true;
     g.stage.corn[1].taken = true;
@@ -51,6 +52,7 @@ export function applyShot(game, hooks) {
     game.farmer.lastSeen = { x: game.turkey.x, y: game.turkey.y };
     game.score = 1130; game.corn = 14; game.distance = 486;
     game.alert = 100;
+    game.stageIntro = 0;
     game.lives = 2;
     game.stage.corn[0].taken = true;
     game.stage.corn[1].taken = true;

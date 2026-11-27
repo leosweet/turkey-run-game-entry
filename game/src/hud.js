@@ -60,18 +60,38 @@ export function drawHUD(ctx, game) {
   ctx.beginPath();
   ctx.roundRect(12, 74, 220, 16, 8);
   ctx.fill();
-  ctx.fillStyle = turkey.stamina > 30 ? '#7fc94f' : '#e8b64c';
+  const lowStamina = turkey.stamina <= 30 && Math.sin(game.time * 10) > 0;
+  ctx.fillStyle = lowStamina ? '#e23b2e' : (turkey.stamina > 30 ? '#7fc94f' : '#e8b64c');
   ctx.beginPath();
   ctx.roundRect(14, 76, 216 * (turkey.stamina / CFG.STAMINA_MAX), 12, 6);
   ctx.fill();
   ctx.fillStyle = '#f5d98a';
   ctx.font = 'bold 11px sans-serif';
   ctx.fillText('DASH  [SPACE]', 240, 82);
+  if (game.combo > 1) {
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 16px sans-serif';
+    ctx.fillText(`COMBO x${Math.min(game.combo, 3)}`, 380, 82);
+  }
   if (turkey.hidden) {
     ctx.fillStyle = '#a8e063';
     ctx.font = 'bold 16px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('HIDDEN IN THE HAY — the farmer lost you!', CFG.W / 2, 100);
+    ctx.fillText('HIDDEN IN THE HAY — the farmer lost you!', CFG.W / 2, 210);
+  }
+  // Stage intro banner for the first seconds of a stage.
+  if (game.stageIntro > 0) {
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, game.stageIntro);
+    panel(ctx, CFG.W / 2 - 300, 116, 600, 84, 0.85);
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 30px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`STAGE ${game.stageIndex + 1} — ${STAGE_NAMES[game.stageIndex].toUpperCase()}`, CFG.W / 2, 148);
+    ctx.fillStyle = '#ffe9b0';
+    ctx.font = '18px sans-serif';
+    ctx.fillText(STAGE_SUBTITLES[game.stageIndex], CFG.W / 2, 180);
+    ctx.restore();
   }
   ctx.restore();
 }
@@ -102,8 +122,9 @@ export function drawTitle(ctx, game, time) {
   centered(ctx, 'knife out. Run the farmyard, the barn and the kitchen — and get out the back gate!', 420, '20px sans-serif', '#fff');
   panel(ctx, CFG.W / 2 - 330, 452, 660, 132, 0.85);
   centered(ctx, 'WASD / ARROWS — run      SPACE — dash      SHIFT — sneak', 486, 'bold 19px sans-serif', '#ffe9b0');
-  centered(ctx, 'CLICK corn to peck it      Hide in hay to break the chase', 516, '19px sans-serif', '#fff');
-  centered(ctx, 'P — pause      R — restart      M — mute', 548, '19px sans-serif', '#fff');
+  centered(ctx, 'CLICK corn to peck it — chain pecks for a x2/x3 combo, golden corn is worth 100', 516, '19px sans-serif', '#fff');
+  centered(ctx, 'Dash through a flying knife to dodge it — hide in hay to break the chase', 544, '19px sans-serif', '#fff');
+  centered(ctx, 'P — pause      R — restart      M — mute', 572, '19px sans-serif', '#fff');
   centered(ctx, '▶  Press ENTER or CLICK to start running', 622, 'bold 24px sans-serif', '#ffd76a');
   if (game.best > 0) centered(ctx, `Best escape score: ${game.best}`, 668, '20px sans-serif', '#ffe9b0');
   ctx.restore();

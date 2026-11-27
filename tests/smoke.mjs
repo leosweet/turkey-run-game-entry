@@ -41,6 +41,9 @@ const state = () => page.evaluate(() => {
     turkey: { x: g.turkey.x, y: g.turkey.y, stamina: g.turkey.stamina, hidden: g.turkey.hidden },
     farmer: { x: g.farmer.x, y: g.farmer.y, state: g.farmer.state },
     knives: g.knives.length, endKind: g.endKind,
+    combo: g.combo, windup: g.farmer.windup, pendingThrow: g.pendingThrow,
+    goldenTaken: g.stage.golden ? g.stage.golden.taken : null,
+    sweepers: g.stage.sweepers.length,
   } : null;
 });
 const setTurkey = (x, y) => page.evaluate(([x, y]) => {
@@ -125,6 +128,7 @@ await page.evaluate(() => {
 await sleep(1200);
 s = await state();
 check('oven heat costs a life', s.lives === 2, JSON.stringify(s));
+check('kitchen sweeper exists and is live', s.sweepers === 1, JSON.stringify(s));
 
 // Stage clear: walk into the exit gate, stage 2 must load.
 await page.evaluate(() => {
@@ -142,6 +146,79 @@ await page.keyboard.press('Enter');
 await sleep(300);
 s = await state();
 check('stage 2 loads after clear', s.state === 'play' && s.stageIndex === 1, JSON.stringify(s));
+
+// Golden corn: standing on it scores +100 and marks it taken.
+const gScore = s.score;
+await page.evaluate(() => {
+  const g = window.__turkeyRun;
+  g.turkey.invulnerable = 999;
+  g.throwTimer = 99;
+  g.turkey.x = g.stage.golden.x;
+  g.turkey.y = g.stage.golden.y;
+});
+await sleep(600);
+s = await state();
+check('golden corn scores +100', s.goldenTaken === true && s.score >= gScore + 100,
+  `score ${gScore} -> ${s.score}, goldenTaken ${s.goldenTaken}`);
+
+// Combo: two quick pecks score 25 then 50 (x2 multiplier).
+const cScore = s.score;
+await page.evaluate(() => {
+  const g = window.__turkeyRun;
+  const c = g.stage.corn.find((k) => !k.taken);
+  g.turkey.x = c.x; g.turkey.y = c.y;
+});
+await sleep(600);
+await page.evaluate(() => {
+  const g = window.__turkeyRun;
+  const c = g.stage.corn.find((k) => !k.taken);
+  g.turkey.x = c.x; g.turkey.y = c.y;
+});
+await sleep(600);
+s = await state();
+check('corn combo chains x2', s.combo === 2 && s.score >= cScore + 75,
+  `score ${cScore} -> ${s.score}, combo ${s.combo}`);
+
+// Knife windup: with the throw timer expired and the turkey in sight, the
+// farmer must telegraph (windup) before any knife appears.
+await page.evaluate(() => {
+  const g = window.__turkeyRun;
+  g.farmer.x = 400; g.farmer.y = 200;
+  g.turkey.x = 600; g.turkey.y = 200;
+  g.turkey.hidden = false;
+  g.turkey.invulnerable = 999;
+  g.throwTimer = 0;
+  g.pendingThrow = false;
+  g.farmer.windup = 0;
+  g.knives.length = 0;
+});
+await sleep(250);
+s = await state();
+check('knife throw telegraphs with a windup', s.pendingThrow === true && s.windup > 0,
+  JSON.stringify({ pendingThrow: s.pendingThrow, windup: s.windup }));
+await sleep(700);
+s = await state();
+check('knife fires after the windup', s.knives >= 1, JSON.stringify(s));
+
+// Dash i-frames: a knife whose tip overlaps the turkey mid-dash must not
+// cost a life once the blade has flown past.
+await page.evaluate(() => {
+  const g = window.__turkeyRun;
+  g.throwTimer = 99;
+  g.farmer.x = 100; g.farmer.y = 100;
+  g.turkey.x = 400; g.turkey.y = 200;
+  g.turkey.invulnerable = 0;
+  g.turkey.dashTime = 0.3;
+  g.lives = 3;
+  g.knives.length = 0;
+  g.knives.push({
+    kind: 'thrown', x: g.turkey.x - 30, y: g.turkey.y, vx: -430, vy: 0,
+    angle: 0, spin: 9, life: 2, r: 14, minDist: Infinity, nearMissed: false,
+  });
+});
+await sleep(500);
+s = await state();
+check('dash i-frames dodge a knife', s.lives === 3, JSON.stringify(s));
 
 // Caught three times: last life lost shows the caught end screen.
 await page.evaluate(() => {
