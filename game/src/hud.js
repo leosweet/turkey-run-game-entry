@@ -38,10 +38,47 @@ export function drawHUD(ctx, game) {
   ctx.fillText(`SCORE ${game.score}`, 28, 30);
   ctx.fillText(`CORN ${game.corn}`, 200, 30);
   ctx.fillText(`DIST ${Math.floor(game.distance)}m`, 310, 30);
-  ctx.fillText(`STAGE ${game.stageIndex + 1}/3`, 452, 30);
+  ctx.fillText(`STAGE ${game.stageIndex + 1}/${STAGE_NAMES.length}`, 452, 30);
 
   // Lives as drawn hearts.
   for (let i = 0; i < CFG.LIVES; i++) drawHeart(ctx, 600 + i * 26, 38, 20, i < game.lives);
+
+  // Dinner-bell timer on the finale stage: big, red when it runs low.
+  if (game.stageIndex === 3) {
+    const t = Math.max(0, Math.ceil(game.finaleTime));
+    const urgent = t <= 15;
+    ctx.fillStyle = urgent && Math.sin(game.time * 8) > 0 ? '#e23b2e' : '#ffd76a';
+    ctx.font = 'bold 26px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(`🔔 DINNER BELL ${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`, CFG.W / 2, 108);
+    if (game.bellRung) {
+      ctx.fillStyle = '#e23b2e';
+      ctx.font = 'bold 18px sans-serif';
+      ctx.fillText('THE BELL RANG — THEY ARE ALL FASTER NOW!', CFG.W / 2, 132);
+    }
+  }
+
+  // Active powerup effects, with seconds left, under the stamina bar.
+  const chips = [];
+  if (turkey.effects.chili > 0) chips.push(`🌶 CHILI ${Math.ceil(turkey.effects.chili)}s`);
+  if (turkey.effects.shield > 0) chips.push('🎃 SHIELD');
+  if (turkey.effects.hat > 0) chips.push(`🎩 HIDDEN ${Math.ceil(turkey.effects.hat)}s`);
+  if (chips.length > 0) {
+    ctx.fillStyle = 'rgba(28,16,8,0.72)';
+    ctx.beginPath();
+    ctx.roundRect(12, 96, 20 + chips.join('   ').length * 8.4, 24, 8);
+    ctx.fill();
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = 'bold 14px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(chips.join('   '), 24, 108);
+  }
+  // Dynamic difficulty label, so the retuning is visible, never hidden.
+  // Bottom-right: the top-right corner belongs to the exit gate.
+  ctx.fillStyle = '#ffe9b0';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`DIFFICULTY: ${game.difficultyLabel}`, CFG.W - 14, CFG.H - 30);
 
   // Alert meter: how close the farmer is to spotting you.
   const ax = CFG.W - 322, ay = 16;
@@ -119,14 +156,16 @@ export function drawTitle(ctx, game, time) {
   ctx.lineWidth = 2;
   centered(ctx, 'The Great Thanksgiving Escape', 322, 'italic bold 30px sans-serif', '#ffe9b0');
   centered(ctx, 'Thanksgiving is tomorrow. The farmer has the oven on and the carving', 392, '20px sans-serif', '#fff');
-  centered(ctx, 'knife out. Run the farmyard, the barn and the kitchen — and get out the back gate!', 420, '20px sans-serif', '#fff');
-  panel(ctx, CFG.W / 2 - 330, 452, 660, 132, 0.85);
-  centered(ctx, 'WASD / ARROWS — run      SPACE — dash      SHIFT — sneak', 486, 'bold 19px sans-serif', '#ffe9b0');
-  centered(ctx, 'CLICK corn to peck it — chain pecks for a x2/x3 combo, golden corn is worth 100', 516, '19px sans-serif', '#fff');
-  centered(ctx, 'Dash through a flying knife to dodge it — hide in hay to break the chase', 544, '19px sans-serif', '#fff');
-  centered(ctx, 'P — pause      R — restart      M — mute', 572, '19px sans-serif', '#fff');
-  centered(ctx, '▶  Press ENTER or CLICK to start running', 622, 'bold 24px sans-serif', '#ffd76a');
-  if (game.best > 0) centered(ctx, `Best escape score: ${game.best}`, 668, '20px sans-serif', '#ffe9b0');
+  centered(ctx, 'knife out. Run the farmyard, the barn and the kitchen — then past the chef at the Thanksgiving table!', 420, '20px sans-serif', '#fff');
+  centered(ctx, 'NEW IN v3: 4 stages, powerups, and a dinner bell — escape before it rings!', 446, 'bold 19px sans-serif', '#a8e063');
+  panel(ctx, CFG.W / 2 - 430, 460, 860, 148, 0.85);
+  centered(ctx, 'WASD / ARROWS — run      SPACE — dash      SHIFT — sneak', 492, 'bold 19px sans-serif', '#ffe9b0');
+  centered(ctx, 'CLICK corn to peck it — chain pecks for a x2/x3 combo, golden corn is worth 100', 520, '19px sans-serif', '#fff');
+  centered(ctx, '🌶 chili = speed   🎃 pumpkin = shield   🎩 straw hat = invisible — just walk over them', 546, '19px sans-serif', '#fff');
+  centered(ctx, 'Dash through a flying knife to dodge it — hide in hay to break the chase', 572, '19px sans-serif', '#fff');
+  centered(ctx, 'P — pause      R — restart      M — mute', 596, '19px sans-serif', '#fff');
+  centered(ctx, '▶  Press ENTER or CLICK to start running', 640, 'bold 24px sans-serif', '#ffd76a');
+  if (game.best > 0) centered(ctx, `Best escape score: ${game.best}`, 678, '20px sans-serif', '#ffe9b0');
   ctx.restore();
 }
 
@@ -164,7 +203,7 @@ export function drawEnd(ctx, game) {
   panel(ctx, CFG.W / 2 - 260, 340, 520, 190, 0.88);
   centered(ctx, `FINAL SCORE   ${game.score}`, 380, 'bold 30px sans-serif', '#ffd76a');
   centered(ctx, `Distance run: ${Math.floor(game.distance)}m      Corn pecked: ${game.corn}`, 430, '22px sans-serif', '#fff');
-  centered(ctx, `Stages cleared: ${game.stagesCleared} / 3      Best: ${Math.max(game.best, game.score)}`, 470, '22px sans-serif', '#fff');
+  centered(ctx, `Stages cleared: ${game.stagesCleared} / ${STAGE_NAMES.length}      Best: ${Math.max(game.best, game.score)}`, 470, '22px sans-serif', '#fff');
   centered(ctx, '▶  Press R or CLICK to run again', 590, 'bold 26px sans-serif', '#ffd76a');
   ctx.restore();
 }

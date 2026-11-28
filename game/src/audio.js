@@ -101,6 +101,20 @@ export function createSoundBank() {
   bank.fanfare = function fanfare() {
     [523, 659, 784, 1047, 1319].forEach((f, i) => setTimeout(() => tone(f, 0.35, 'triangle', 0.22), i * 130));
   };
+  bank.powerup = function powerup() {
+    // Pickup jingle: two bright rising notes.
+    tone(784, 0.1, 'triangle', 0.2, 988);
+    setTimeout(() => tone(1047, 0.14, 'triangle', 0.2), 90);
+  };
+  bank.shieldBreak = function shieldBreak() {
+    // Pumpkin shield shattering: a crack plus a low thud.
+    noise(0.12, 0.22, 1800, 500);
+    tone(180, 0.18, 'sine', 0.2, 90);
+  };
+  bank.bell = function bell() {
+    // The dinner bell: three tolls, dinner is served — run!
+    [660, 660, 660].forEach((f, i) => setTimeout(() => tone(f, 0.3, 'square', 0.14, 620), i * 320));
+  };
   bank.toggleMute = function toggleMute() {
     bank.muted = !bank.muted;
     return bank.muted;

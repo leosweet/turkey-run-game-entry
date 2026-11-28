@@ -4,9 +4,9 @@
 import { CFG } from './config.js';
 import { resolveObstacles } from './turkey.js';
 
-export function createFarmer(x, y, patrol, speed) {
+export function createFarmer(x, y, patrol, speed, kind = 'farmer') {
   return {
-    x, y, r: 26, baseSpeed: speed,
+    x, y, r: 26, baseSpeed: speed, baseHunterSpeed: speed, kind,
     state: 'patrol', // patrol | chase | search | scan
     patrol, patrolIndex: 0,
     lastSeen: { x, y }, searchTime: 0, scanTime: 0,
@@ -28,8 +28,11 @@ function segmentBlocked(x0, y0, x1, y1, obstacles) {
 
 export function farmerSeesTurkey(f, turkey, stage) {
   if (turkey.hidden) return false;
+  // The straw hat makes the turkey unseen, full stop.
+  if (turkey.effects && turkey.effects.hat > 0) return false;
   const d = Math.hypot(turkey.x - f.x, turkey.y - f.y);
-  const range = turkey.sneaking ? CFG.SIGHT_RANGE_SNEAK : CFG.SIGHT_RANGE;
+  const range = (turkey.sneaking ? CFG.SIGHT_RANGE_SNEAK : CFG.SIGHT_RANGE)
+    * (stage.sightMult || 1);
   if (d > range) return false;
   if (f.state === 'patrol' && d < 70) return true; // Bumped into him!
   if (segmentBlocked(f.x, f.y, turkey.x, turkey.y, stage.obstacles)) return false;
@@ -75,9 +78,13 @@ export function updateFarmer(f, turkey, stage, dt, sounds) {
   }
 
   // Winding up a knife throw: he plants his feet and aims, he does not move.
+  // (Bug fix: enraged/winded timers used to freeze during the windup, so a
+  // long windup could bank a full enrage window. They tick down here too.)
   if (f.windup > 0) {
     f.windup -= dt;
     f.throwCooldown -= dt;
+    f.enraged = Math.max(0, f.enraged - dt);
+    f.winded = Math.max(0, f.winded - dt);
     return event;
   }
 
@@ -94,7 +101,10 @@ export function updateFarmer(f, turkey, stage, dt, sounds) {
 
   if (f.state === 'patrol') {
     const target = f.patrol[f.patrolIndex];
-    if (moveToward(f, target.x, target.y, f.baseSpeed * 0.62, stage, dt)) {
+    // Stage 1 patrols at half speed: a new player's first minute is a
+    // lesson, not a sprint — the farmer still chases at full speed.
+    const patrolFactor = stage.index === 0 ? 0.5 : 0.62;
+    if (moveToward(f, target.x, target.y, f.baseSpeed * patrolFactor, stage, dt)) {
       f.patrolIndex = (f.patrolIndex + 1) % f.patrol.length;
     }
   } else if (f.state === 'chase') {
@@ -161,14 +171,28 @@ export function drawFarmer(ctx, f, time) {
   ctx.moveTo(-16, -6); ctx.lineTo(-16 - reach * 0.4 + f.facing * 6, 6);
   ctx.moveTo(16, -6); ctx.lineTo(16 + reach * 0.4 + f.facing * 6, 6);
   ctx.stroke();
-  // Head + straw hat.
+  // Head + hat: straw hat for the farmer, a tall white toque for the chef
+  // boss, a green cap for the farmhand.
   ctx.fillStyle = '#e8b88a';
   ctx.beginPath(); ctx.arc(0, -26, 12, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#e8c95c';
-  ctx.beginPath(); ctx.ellipse(0, -32, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.ellipse(0, -36, 11, 8, 0, 0, Math.PI); ctx.fill();
-  ctx.fillStyle = '#8a6d1f';
-  ctx.fillRect(-11, -36, 22, 3);
+  if (f.kind === 'chef') {
+    ctx.fillStyle = '#f5f2ea';
+    ctx.beginPath(); ctx.ellipse(0, -34, 13, 12, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-7, -38, 7, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(7, -38, 7, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#d8d2c2';
+    ctx.fillRect(-12, -34, 24, 4);
+  } else if (f.kind === 'farmhand') {
+    ctx.fillStyle = '#3d7a34';
+    ctx.beginPath(); ctx.ellipse(0, -32, 15, 5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -35, 10, 6, 0, 0, Math.PI); ctx.fill();
+  } else {
+    ctx.fillStyle = '#e8c95c';
+    ctx.beginPath(); ctx.ellipse(0, -32, 20, 6, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -36, 11, 8, 0, 0, Math.PI); ctx.fill();
+    ctx.fillStyle = '#8a6d1f';
+    ctx.fillRect(-11, -36, 22, 3);
+  }
   // Eyes + brows (angry when chasing), moustache.
   ctx.fillStyle = '#1c1210';
   ctx.beginPath(); ctx.arc(-4 + f.facing * 1, -27, 1.8, 0, Math.PI * 2); ctx.fill();

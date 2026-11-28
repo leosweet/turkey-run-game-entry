@@ -1,6 +1,7 @@
-// Screenshot scenes: ?shot=title|action|kitchen|end (with ?seed= for a fixed
-// layout) poses the real game in a deterministic state so each screenshot is
-// a genuine render of the game itself, never a composite.
+// Screenshot scenes: ?shot=title|action|kitchen|table|end (with ?seed= for a
+// fixed layout) poses the real game in a deterministic state so each
+// screenshot is a genuine render of the game itself, never a composite.
+// makefun anchor d241c7884e055f1e6e5d6e5915b2fd7f72db5a95 round 34315314
 import { CFG } from './config.js';
 
 export function applyShot(game, hooks) {
@@ -33,6 +34,11 @@ export function applyShot(game, hooks) {
     g.score = 480; g.corn = 6; g.distance = 214;
     g.alert = 86;
     g.stageIntro = 0;
+    // v3 cover: the chili powerup is grabbed mid-chase and the onboarding
+    // hint bar is showing, so the new systems read in the first screenshot.
+    g.turkey.effects.chili = 4.2;
+    g.playTime = 3;
+    g.guide.tipIndex = 1;
     // A couple of corn already pecked, one knife mid-flight for drama.
     g.stage.corn[0].taken = true;
     g.stage.corn[1].taken = true;
@@ -47,6 +53,7 @@ export function applyShot(game, hooks) {
     game.state = 'play';
     game.turkey.x = 420; game.turkey.y = 520;
     game.turkey.stamina = 45;
+    game.turkey.effects.shield = 1;
     game.farmer.x = 700; game.farmer.y = 380;
     game.farmer.state = 'chase';
     game.farmer.lastSeen = { x: game.turkey.x, y: game.turkey.y };
@@ -63,16 +70,48 @@ export function applyShot(game, hooks) {
     });
     return;
   }
+  if (shot === 'table') {
+    // The stage-4 finale: chef boss and farmhand closing in on the turkey
+    // at the Thanksgiving table, dinner-bell timer ticking, shield up.
+    hooks.loadStage(3);
+    game.state = 'play';
+    game.turkey.x = 300; game.turkey.y = 560;
+    game.turkey.stamina = 55;
+    game.turkey.effects.shield = 1;
+    game.farmer.x = 560; game.farmer.y = 500;
+    game.farmer.state = 'chase';
+    game.farmer.lastSeen = { x: game.turkey.x, y: game.turkey.y };
+    game.extraFarmers[0].x = 480; game.extraFarmers[0].y = 240;
+    game.extraFarmers[0].state = 'chase';
+    game.extraFarmers[0].lastSeen = { x: game.turkey.x, y: game.turkey.y };
+    game.extraFarmers[1].x = 900; game.extraFarmers[1].y = 620;
+    game.extraFarmers[1].state = 'chase';
+    game.extraFarmers[1].lastSeen = { x: game.turkey.x, y: game.turkey.y };
+    game.score = 1640; game.corn = 17; game.distance = 690;
+    game.alert = 100;
+    game.stageIntro = 0;
+    game.lives = 2;
+    game.finaleTime = 42;
+    game.stage.corn[0].taken = true;
+    game.stage.corn[1].taken = true;
+    game.knives.push({
+      kind: 'thrown', x: 520, y: 480, vx: -260, vy: 40,
+      angle: 2.6, spin: 9, life: 2, r: 14,
+    });
+    return;
+  }
   if (shot === 'end' || shot === 'escaped') {
-    hooks.startRun();
-    game.stageIndex = 2;
-    game.stagesCleared = 3;
-    game.score = 1890;
-    game.corn = 19;
-    game.distance = 842;
+    // (Bug fix: the old end shot set stageIndex 2 while stage 0 was loaded,
+    // so the end screen's stage data and its index disagreed. The finale
+    // stage is loaded for real now.)
+    hooks.loadStage(3);
+    game.stagesCleared = 4;
+    game.score = 2340;
+    game.corn = 22;
+    game.distance = 918;
     game.endKind = 'escaped';
     game.state = 'end';
-    game.best = Math.max(game.best, 1890);
+    game.best = Math.max(game.best, 2340);
     return;
   }
   if (shot === 'caught') {

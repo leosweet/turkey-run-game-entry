@@ -1,6 +1,7 @@
 // Turkey Run — game orchestration: the state machine (title → play → pause →
-// stage-clear → end), scoring, lives, the farmer's knife throws, and the
-// glue between input, turkey, farmer, hazards, stages and rendering.
+// stage-clear → end), scoring, lives, the farmer's knife throws, powerups,
+// dynamic difficulty, the onboarding guide, the Thanksgiving-table finale,
+// and the glue between input, turkey, farmers, hazards, stages and rendering.
 // makefun anchor d241c7884e055f1e6e5d6e5915b2fd7f72db5a95 round 34315314
 import { CFG, STAGE_NAMES } from './config.js';
 import { createInput } from './input.js';
@@ -12,6 +13,11 @@ import { buildStage, turkeyInExit, turkeyHidden } from './stages.js';
 import { drawScene } from './render.js';
 import { drawHUD, drawTitle, drawPause, drawStageClear, drawEnd } from './hud.js';
 import { applyShot } from './shots.js';
+import { updatePowerups, consumeShield, POWERUP_DEFS } from './powerups.js';
+import {
+  createDifficulty, difficultyLabel, applyDifficulty, noteHit, noteCleanClear,
+} from './difficulty.js';
+import { createGuide, updateGuide, drawGuide } from './guide.js';
 
 export function createGame(canvas) {
   const ctx = canvas.getContext('2d');
@@ -25,11 +31,18 @@ export function createGame(canvas) {
     state: 'title', // title | play | pause | stageclear | end
     endKind: null,
     stageIndex: 0, stage: null, turkey: null, farmer: null,
+    extraFarmers: [],
     knives: [], particles: [], popups: [],
     score: 0, corn: 0, distance: 0, distAcc: 0,
     lives: CFG.LIVES, stagesCleared: 0, alert: 0,
     best, time: 0, shake: 0, throwTimer: 0,
     combo: 0, comboTimer: 0, pendingThrow: false, flash: 0, stageIntro: 0,
+    // v3: dynamic difficulty, onboarding guide, finale timer.
+    difficulty: createDifficulty(),
+    difficultyLabel: 'FAIR',
+    guide: createGuide(),
+    runs: 0, playTime: 0,
+    finaleTime: 0, bellRung: false, livesLostThisStage: 0,
   };
 
   function saveBest() {
@@ -37,6 +50,21 @@ export function createGame(canvas) {
       game.best = game.score;
       try { window.localStorage.setItem(CFG.BEST_KEY, String(game.best)); } catch { /* storage unavailable */ }
     }
+  }
+
+  function resetHunter(f, start) {
+    f.x = start.x;
+    f.y = start.y;
+    f.state = 'patrol';
+    f.patrolIndex = 0;
+    f.lastSeen = { x: start.x, y: start.y };
+    f.searchTime = 0;
+    f.scanTime = 0;
+    f.enraged = 0;
+    f.winded = 0;
+    f.chaseTime = 0;
+    f.windup = 0;
+    f.throwCooldown = 1.6;
   }
 
   function loadStage(index) {
@@ -47,6 +75,12 @@ export function createGame(canvas) {
       game.stage.farmerStart.x, game.stage.farmerStart.y,
       game.stage.patrol, game.stage.farmerSpeed,
     );
+    // The finale brings extra hunters: the chef boss and a farmhand.
+    game.extraFarmers = (game.stage.extraFarmers || []).map((spec) => {
+      const f = createFarmer(spec.x, spec.y, spec.patrol, spec.speed, spec.kind);
+      f.baseHunterSpeed = spec.speed;
+      return f;
+    });
     game.knives = [];
     game.alert = 0;
     game.throwTimer = 1.5;
@@ -54,6 +88,11 @@ export function createGame(canvas) {
     game.combo = 0;
     game.comboTimer = 0;
     game.stageIntro = 2.6;
+    game.finaleTime = game.stage.finaleTime || 0;
+    game.bellRung = false;
+    game.livesLostThisStage = 0;
+    applyDifficulty(game);
+    game.difficultyLabel = difficultyLabel(game.difficulty);
   }
 
   function startRun() {
@@ -65,6 +104,11 @@ export function createGame(canvas) {
     game.stagesCleared = 0;
     game.particles = [];
     game.popups = [];
+    game.difficulty = createDifficulty();
+    game.difficultyLabel = difficultyLabel(game.difficulty);
+    game.guide = createGuide();
+    game.runs += 1;
+    game.playTime = 0;
     loadStage(0);
     game.state = 'play';
     sounds.ensure();
@@ -89,7 +133,15 @@ export function createGame(canvas) {
 
   function loseLife(reason) {
     if (game.turkey.invulnerable > 0 || game.state !== 'play') return;
+    // The pumpkin shield eats one hit instead of a life.
+    if (consumeShield(game.turkey, sounds)) {
+      game.shake = 8;
+      burst(game.turkey.x, game.turkey.y, '#ff9f1c', 14, 150);
+      popup(game.turkey.x, game.turkey.y - 40, 'SHIELD SAVED YOU!', '#ff9f1c');
+      return;
+    }
     game.lives -= 1;
+    game.livesLostThisStage += 1;
     game.turkey.invulnerable = CFG.INVULNERABLE_TIME;
     game.shake = 14;
     game.flash = 0.4;
@@ -97,6 +149,10 @@ export function createGame(canvas) {
     burst(game.turkey.x, game.turkey.y, '#8a5a2b', 10, 120);
     sounds.hurt();
     popup(game.turkey.x, game.turkey.y - 40, reason === 'caught' ? 'CAUGHT!' : 'OUCH!', '#e23b2e');
+    // A hit makes the game kinder: one difficulty step down, applied live.
+    noteHit(game.difficulty);
+    applyDifficulty(game);
+    game.difficultyLabel = difficultyLabel(game.difficulty);
     if (game.lives <= 0) {
       game.endKind = 'caught';
       game.state = 'end';
@@ -104,28 +160,37 @@ export function createGame(canvas) {
       return;
     }
     // Respawning at the stage start costs the run's momentum, not the stage.
+    // (Bug fix: the old respawn left the farmer enraged, winded or mid-windup
+    // from the chase that just killed you, so the next life could start with
+    // a knife already in the air. Every hunter fully resets now.)
     const s = game.stage.playerStart;
     game.turkey.x = s.x;
     game.turkey.y = s.y;
     game.turkey.stamina = CFG.STAMINA_MAX;
-    const f = game.stage.farmerStart;
-    game.farmer.x = f.x;
-    game.farmer.y = f.y;
-    game.farmer.state = 'patrol';
+    game.turkey.effects = { chili: 0, shield: 0, hat: 0 };
+    resetHunter(game.farmer, game.stage.farmerStart);
+    game.extraFarmers.forEach((f, i) => resetHunter(f, game.stage.extraFarmers[i]));
     game.knives = [];
+    game.pendingThrow = false;
     game.alert = 0;
   }
 
   function clearStage() {
     game.score += CFG.STAGE_CLEAR_POINTS;
     game.stagesCleared += 1;
-    if (game.stageIndex >= 2) {
+    if (game.stageIndex >= STAGE_NAMES.length - 1) {
       game.score += CFG.ESCAPE_BONUS;
       game.endKind = 'escaped';
       game.state = 'end';
       sounds.fanfare();
       saveBest();
       return;
+    }
+    // A clean stage (no life lost) makes the game spicier next stage.
+    if (game.livesLostThisStage === 0) {
+      noteCleanClear(game.difficulty);
+      applyDifficulty(game);
+      game.difficultyLabel = difficultyLabel(game.difficulty);
     }
     game.state = 'stageclear';
     sounds.stageClear();
@@ -136,12 +201,14 @@ export function createGame(canvas) {
     if (input.consume('pause')) { game.state = 'pause'; return; }
     if (input.consume('restart')) { startRun(); return; }
     if (input.consume('mute')) sounds.toggleMute();
+    game.playTime += dt;
 
     const moved = updateTurkey(turkey, input, stage, dt, sounds);
     game.distance += moved / 50;
     game.distAcc += moved;
     while (game.distAcc >= 50) { game.distAcc -= 50; game.score += 1; }
     game.stageIntro = Math.max(0, game.stageIntro - dt);
+    updateGuide(game.guide, game, dt);
     if (game.comboTimer > 0) {
       game.comboTimer -= dt;
       if (game.comboTimer <= 0) game.combo = 0;
@@ -153,10 +220,24 @@ export function createGame(canvas) {
       });
     }
 
-    turkey.hidden = turkeyHidden(turkey, stage);
+    // Powerups: walk over one to grab it, +50 points and its effect.
+    const picked = updatePowerups(turkey, stage, dt, sounds);
+    if (picked) {
+      game.score += CFG.POWERUP_POINTS;
+      popup(turkey.x, turkey.y - 40, `${POWERUP_DEFS[picked.kind].label} +${CFG.POWERUP_POINTS}`, POWERUP_DEFS[picked.kind].color);
+      burst(turkey.x, turkey.y, POWERUP_DEFS[picked.kind].color, 10, 110);
+    }
+
+    turkey.hidden = turkeyHidden(turkey, stage) || turkey.effects.hat > 0;
     const event = updateFarmer(farmer, turkey, stage, dt, sounds);
     if (event === 'spotted') game.alert = 100;
-    game.alert = farmer.state === 'chase'
+    for (const f of game.extraFarmers) {
+      const ev = updateFarmer(f, turkey, stage, dt, sounds);
+      if (ev === 'spotted') game.alert = 100;
+    }
+    const anyChase = farmer.state === 'chase'
+      || game.extraFarmers.some((f) => f.state === 'chase');
+    game.alert = anyChase
       ? Math.min(100, game.alert + 40 * dt)
       : Math.max(0, game.alert - 30 * dt);
 
@@ -203,10 +284,13 @@ export function createGame(canvas) {
     }
 
     if (updateOvens(stage.ovens, turkey, dt, sounds)) loseLife('oven');
+    if (game.state !== 'play') return;
     if (updateKnives(game.knives, turkey, stage, dt, sounds)) loseLife('knife');
+    if (game.state !== 'play') return;
     // The kitchen/barn sweepers finally run: v1 built them but never updated
     // or drew them, so the swinging blade was a decoration. No longer.
     if (updateKnives(stage.sweepers, turkey, stage, dt, sounds)) loseLife('knife');
+    if (game.state !== 'play') return;
     // Near miss: a thrown knife that whistles past within 80px and keeps
     // flying earns a small bonus — dodging well should pay.
     for (const k of game.knives) {
@@ -221,7 +305,26 @@ export function createGame(canvas) {
       }
     }
 
-    const caught = Math.hypot(turkey.x - farmer.x, turkey.y - farmer.y) < turkey.r + farmer.r - 10;
+    // The finale's dinner bell: when the timer runs out every hunter runs
+    // faster for the rest of the stage. Escape before it rings.
+    if (game.stageIndex === 3 && !game.bellRung) {
+      game.finaleTime -= dt;
+      if (game.finaleTime <= 0) {
+        game.finaleTime = 0;
+        game.bellRung = true;
+        sounds.bell();
+        popup(turkey.x, turkey.y - 60, 'DINNER BELL!', '#e23b2e');
+        for (const f of [game.farmer, ...game.extraFarmers]) {
+          f.enraged = 999;
+          f.baseSpeed *= CFG.FINALE_BELL_SPEED;
+        }
+      }
+    }
+
+    const caught = Math.hypot(turkey.x - farmer.x, turkey.y - farmer.y) < turkey.r + farmer.r - 10
+      || game.extraFarmers.some(
+        (f) => Math.hypot(turkey.x - f.x, turkey.y - f.y) < turkey.r + f.r - 10,
+      );
     if (caught) loseLife('caught');
     if (game.state !== 'play') return;
 
@@ -279,7 +382,10 @@ export function createGame(canvas) {
       ctx.fillRect(0, 0, CFG.W, CFG.H);
     }
     ctx.restore();
-    if (game.state === 'play' || game.state === 'pause') drawHUD(ctx, game);
+    if (game.state === 'play' || game.state === 'pause') {
+      drawHUD(ctx, game);
+      drawGuide(ctx, game.guide, game);
+    }
     if (game.state === 'title') drawTitle(ctx, game, game.time);
     if (game.state === 'pause') drawPause(ctx);
     if (game.state === 'stageclear') drawStageClear(ctx, game);
@@ -303,7 +409,9 @@ export function createGame(canvas) {
   loadStage(0);
   applyShot(game, { loadStage, startRun });
   // Test hooks: smoke tests drive the game through these, never the player.
-  game.debug = { loadStage, startRun };
+  game.debug = {
+    loadStage, startRun, applyDifficulty, noteHit, noteCleanClear, resetHunter,
+  };
   window.__turkeyRun = game;
   window.requestAnimationFrame(frame);
   return game;

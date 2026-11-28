@@ -4,6 +4,7 @@ import { CFG, PALETTES } from './config.js';
 import { drawOven, drawKnife } from './hazards.js';
 import { drawTurkey } from './turkey.js';
 import { drawFarmer } from './farmer.js';
+import { drawPowerup } from './powerups.js';
 
 function drawGround(ctx, stage, time) {
   const pal = PALETTES[stage.index];
@@ -43,6 +44,19 @@ function drawGround(ctx, stage, time) {
     for (let y = 0; y <= CFG.H; y += 80) {
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(CFG.W, y); ctx.stroke();
     }
+  }
+  // Dining-room carpet runner down the middle of the table stage.
+  if (stage.index === 3) {
+    ctx.fillStyle = '#a83226';
+    ctx.fillRect(0, 330, CFG.W, 90);
+    ctx.fillStyle = '#d9a441';
+    ctx.fillRect(0, 330, CFG.W, 6);
+    ctx.fillRect(0, 414, CFG.W, 6);
+    // Candle glow above the table.
+    ctx.fillStyle = 'rgba(255, 215, 106, 0.16)';
+    ctx.beginPath();
+    ctx.ellipse(640, 345, 260, 70, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
   // Border walls.
   ctx.fillStyle = pal.wall;
@@ -92,6 +106,20 @@ function drawObstacle(ctx, o) {
     ctx.beginPath(); ctx.roundRect(o.x, o.y, o.w, o.h, 10); ctx.fill();
     ctx.fillStyle = '#fff3d6';
     ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.y + o.h / 2, 22, 12, 0, 0, Math.PI * 2); ctx.fill();
+  } else if (o.kind === 'diningtable') {
+    // The Thanksgiving table: white cloth, the roast platter waiting.
+    ctx.fillStyle = '#6e3b2a';
+    ctx.fillRect(o.x, o.y, o.w, o.h);
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath(); ctx.roundRect(o.x + 6, o.y + 6, o.w - 12, o.h - 12, 8); ctx.fill();
+    ctx.fillStyle = '#c9a227';
+    ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.y + o.h / 2, 52, 26, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#8a5a2b';
+    ctx.beginPath(); ctx.ellipse(o.x + o.w / 2, o.y + o.h / 2 - 4, 34, 16, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e8b64c';
+    ctx.font = 'bold 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('THE ROAST WAITS…', o.x + o.w / 2, o.y + o.h - 12);
   }
 }
 
@@ -193,9 +221,8 @@ function drawExit(ctx, stage, time) {
   ctx.fillText('GATE ▼', e.x + e.w / 2, e.y + e.h + 24);
 }
 
-function drawVisionCone(ctx, game) {
-  const f = game.farmer;
-  const range = f.state === 'chase' ? 380 : CFG.SIGHT_RANGE;
+function drawVisionCone(ctx, game, f) {
+  const range = f.state === 'chase' ? 380 : CFG.SIGHT_RANGE * (game.stage.sightMult || 1);
   const angle = Math.atan2(f.dir.y, f.dir.x);
   const spread = 0.5;
   ctx.save();
@@ -206,6 +233,10 @@ function drawVisionCone(ctx, game) {
   ctx.closePath();
   ctx.fill();
   ctx.restore();
+}
+
+function drawAimLine(ctx, game) {
+  const f = game.farmer;
   // Windup aim line: dashed red from farmer to turkey while he aims a throw.
   if (f.windup > 0) {
     ctx.save();
@@ -229,11 +260,15 @@ export function drawScene(ctx, game, time) {
   for (const oven of stage.ovens) drawOven(ctx, oven, time);
   for (const corn of stage.corn) drawCorn(ctx, corn, time);
   if (stage.golden) drawCorn(ctx, stage.golden, time);
+  for (const p of stage.powerups) drawPowerup(ctx, p, time);
   for (const k of game.knives) drawKnife(ctx, k, time);
   for (const k of stage.sweepers) drawKnife(ctx, k, time);
-  drawVisionCone(ctx, game);
+  drawVisionCone(ctx, game, game.farmer);
+  for (const f of game.extraFarmers || []) drawVisionCone(ctx, game, f);
+  drawAimLine(ctx, game);
   drawTurkey(ctx, game.turkey, time);
   drawFarmer(ctx, game.farmer, time);
+  for (const f of game.extraFarmers || []) drawFarmer(ctx, f, time);
   drawParticles(ctx, game);
   drawPopups(ctx, game);
   // Soft vignette for depth.

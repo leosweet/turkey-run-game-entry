@@ -11,6 +11,8 @@ export function createTurkey(x, y) {
     stamina: CFG.STAMINA_MAX,
     dashTime: 0, dashCooldown: 0, dashDir: { x: 1, y: 0 },
     invulnerable: 0, peckAnim: 0, peckCooldown: 0,
+    // v3 powerup effects, in seconds (shield counts charges, not time).
+    effects: { chili: 0, shield: 0, hat: 0 },
   };
 }
 
@@ -46,7 +48,11 @@ export function updateTurkey(t, input, stage, dt, sounds) {
   t.peckCooldown = Math.max(0, t.peckCooldown - dt);
   t.peckAnim = Math.max(0, t.peckAnim - dt * 3);
   t.dashCooldown = Math.max(0, t.dashCooldown - dt);
-  t.stamina = Math.min(CFG.STAMINA_MAX, t.stamina + CFG.STAMINA_REGEN * dt);
+  // Powerup timers tick down; chili also refills stamina faster.
+  t.effects.chili = Math.max(0, t.effects.chili - dt);
+  t.effects.hat = Math.max(0, t.effects.hat - dt);
+  const regen = CFG.STAMINA_REGEN * (t.effects.chili > 0 ? 1.8 : 1);
+  t.stamina = Math.min(CFG.STAMINA_MAX, t.stamina + regen * dt);
 
   if (input.consume('dash') && t.dashCooldown <= 0 && t.stamina >= CFG.DASH_COST && t.moving) {
     t.dashTime = CFG.DASH_TIME;
@@ -57,6 +63,7 @@ export function updateTurkey(t, input, stage, dt, sounds) {
   }
 
   let speed = CFG.TURKEY_SPEED * (t.sneaking ? CFG.SNEAK_FACTOR : 1);
+  if (t.effects.chili > 0) speed *= CFG.CHILI_SPEED;
   let dir = mv;
   if (t.dashTime > 0) {
     t.dashTime -= dt;
@@ -108,6 +115,29 @@ export function drawTurkey(ctx, t, time) {
   ctx.save();
   ctx.translate(t.x, t.y);
   if (t.invulnerable > 0 && Math.floor(time * 14) % 2 === 0) ctx.globalAlpha = 0.45;
+  // The title screen draws a fake turkey with no effects object, so read
+  // through a fallback instead of assuming the field exists.
+  const fx = t.effects || { chili: 0, shield: 0, hat: 0 };
+  if (fx.hat > 0) ctx.globalAlpha = Math.min(ctx.globalAlpha, 0.55);
+  // Pumpkin shield ring, chili flames and the straw hat on the turkey.
+  if (fx.shield > 0) {
+    ctx.strokeStyle = 'rgba(255, 159, 28, 0.85)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, 32 + Math.sin(time * 5) * 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  if (fx.chili > 0) {
+    ctx.fillStyle = 'rgba(255, 90, 46, 0.8)';
+    ctx.beginPath();
+    ctx.ellipse(-t.facing * 20, 4, 5, 8 + Math.sin(time * 12) * 3, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  if (fx.hat > 0) {
+    ctx.fillStyle = '#e8c95c';
+    ctx.beginPath(); ctx.ellipse(0, -24, 15, 4, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(0, -27, 8, 6, 0, 0, Math.PI); ctx.fill();
+  }
   const bob = t.moving ? Math.sin(t.walkPhase) * 2 : Math.sin(time * 2) * 1;
   const legSwing = t.moving ? Math.sin(t.walkPhase) * 7 : 0;
 
